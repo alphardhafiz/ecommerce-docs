@@ -26,6 +26,7 @@ Beberapa requirement di brief bersifat terbuka atau berpotensi konflik. Berikut 
 | 12 | CSRF protection | Karena access token dikirim via `Authorization: Bearer` header (bukan cookie) untuk request API utama, CSRF risk rendah. Namun refresh-token endpoint yang menggunakan cookie **diberi CSRF protection (double-submit token)** | Refresh endpoint adalah satu-satunya endpoint yang mengandalkan cookie ambient credential |
 | 13 | Rate limiting implementation | Redis-based token bucket/fixed-window, bukan in-memory | Backend akan di-deploy sebagai container tunggal di MVP, tapi desain harus tetap scalable jika suatu saat di-scale horizontal |
 | 14 | Transactional email (forgot password) | Menggunakan **Resend** sebagai email provider, dipanggil dari backend Golang via HTTP API | Resend punya free tier yang cukup untuk portfolio project, API sederhana (REST, tinggal HTTP POST), dan tidak perlu setup SMTP server sendiri |
+| 15 | Kategori pada form produk admin | Admin wajib memilih kategori saat menambah atau mengedit produk melalui frontend. Produk lama tanpa kategori tetap bisa dilihat dan wajib mendapat kategori saat disimpan ulang. | Mencegah produk baru atau perubahan produk tersimpan tanpa pengelompokan katalog melalui UI admin |
 | 16 | Urutan gambar produk | Admin dapat mengatur urutan gambar dengan drag-and-drop. Gambar pertama (urutan 0) otomatis menjadi primary; upload dan hapus mempertahankan urutan tersebut. | Admin dapat mengatur tampilan katalog dan galeri dari satu urutan yang konsisten |
 
 ---
@@ -160,7 +161,7 @@ Otorisasi diimplementasikan di backend melalui middleware `RequireAuth()` (memva
 ### C.3 Product
 
 **Admin:**
-- Create/Read/Update/Delete produk (`name`, `description`, `price`, `stock`, `category_id`, `is_active`).
+- Create/Read/Update/Delete produk (`name`, `description`, `price`, `stock`, `category_id`, `is_active`). Form tambah/edit produk admin mewajibkan pemilihan kategori (lihat Assumptions & Decisions #15).
 - Delete bersifat **soft delete** (lihat Database Design).
 - Activate/deactivate: mengubah `is_active`, produk inactive tidak muncul di listing publik dan tidak bisa di-checkout.
 - Stock management: update manual stock (misal restock), dicatat di log/audit sederhana (opsional Phase 2: stock movement history).
