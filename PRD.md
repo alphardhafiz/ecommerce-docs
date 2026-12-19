@@ -26,6 +26,7 @@ Beberapa requirement di brief bersifat terbuka atau berpotensi konflik. Berikut 
 | 12 | CSRF protection | Karena access token dikirim via `Authorization: Bearer` header (bukan cookie) untuk request API utama, CSRF risk rendah. Namun refresh-token endpoint yang menggunakan cookie **diberi CSRF protection (double-submit token)** | Refresh endpoint adalah satu-satunya endpoint yang mengandalkan cookie ambient credential |
 | 13 | Rate limiting implementation | Redis-based token bucket/fixed-window, bukan in-memory | Backend akan di-deploy sebagai container tunggal di MVP, tapi desain harus tetap scalable jika suatu saat di-scale horizontal |
 | 14 | Transactional email (forgot password) | Menggunakan **Resend** sebagai email provider, dipanggil dari backend Golang via HTTP API | Resend punya free tier yang cukup untuk portfolio project, API sederhana (REST, tinggal HTTP POST), dan tidak perlu setup SMTP server sendiri |
+| 16 | Urutan gambar produk | Admin dapat mengatur urutan gambar dengan drag-and-drop. Gambar pertama (urutan 0) otomatis menjadi primary; upload dan hapus mempertahankan urutan tersebut. | Admin dapat mengatur tampilan katalog dan galeri dari satu urutan yang konsisten |
 
 ---
 
@@ -163,7 +164,7 @@ Otorisasi diimplementasikan di backend melalui middleware `RequireAuth()` (memva
 - Delete bersifat **soft delete** (lihat Database Design).
 - Activate/deactivate: mengubah `is_active`, produk inactive tidak muncul di listing publik dan tidak bisa di-checkout.
 - Stock management: update manual stock (misal restock), dicatat di log/audit sederhana (opsional Phase 2: stock movement history).
-- Product image: upload (ke object storage), hapus image; `is_primary` otomatis (gambar pertama = primary, saat primary dihapus gambar berikutnya dipromote); reorder manual tidak termasuk MVP.
+- Product image: upload (ke object storage), hapus image, dan reorder manual melalui drag-and-drop. Gambar pertama dari kiri otomatis menjadi primary (`is_primary=true`), upload gambar baru menambahkan gambar di akhir, dan penghapusan menggeser urutan sehingga gambar pertama yang tersisa menjadi primary. Semua perubahan urutan tersimpan atomik (lihat Assumptions & Decisions #16).
 
 **User:**
 - Listing produk dengan pagination (`page`, `limit`, default limit 12, max 50).
@@ -509,7 +510,7 @@ Index: `INDEX(category_id)`, `INDEX(is_active, deleted_at)`, `GIN` trigram index
 | created_at | TIMESTAMPTZ | NOT NULL | `now()` |
 
 Tidak soft delete (child dari product, ikut soft-deleted secara logis via parent).
-Index: `INDEX(product_id)`.
+Index: `INDEX(product_id)`. Constraint: `UNIQUE(product_id, display_order)` (deferrable), dan `CHECK(display_order >= 0 AND is_primary = (display_order = 0))`. Urutan dimulai dari 0, berurutan tanpa celah setelah upload, reorder, atau hapus gambar. Mutasi galeri mengunci baris produk yang sama dalam transaction.
 
 #### `wishlists`
 | Column | Type | Constraint | Default |
@@ -774,6 +775,7 @@ Errors: `401 INVALID_CREDENTIALS`, `403 ACCOUNT_INACTIVE`, `429 TOO_MANY_ATTEMPT
 | PATCH | /admin/products/:id/status | Admin | Toggle is_active |
 | PATCH | /admin/products/:id/stock | Admin | Update stock |
 | POST | /admin/products/:id/images | Admin | Upload image |
+| PUT | /admin/products/:id/images/order | Admin | Simpan urutan gambar lengkap, gambar pertama otomatis primary |
 | DELETE | /admin/products/:id/images/:imageId | Admin | Hapus image |
 
 **GET /products**
@@ -823,6 +825,14 @@ Request:
 }
 ```
 Response `201` (produk baru). Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 CATEGORY_NOT_FOUND`.
+
+**PUT /admin/products/:id/images/order**
+
+Request: `{"image_ids":["image-uuid-2","image-uuid-1"]}`. ID harus lengkap, unik, dan berasal dari galeri produk yang sama. Array kosong valid untuk galeri kosong. Urutan array menentukan `order` mulai dari 0 dan gambar pertama memiliki `is_primary=true`. Reorder dengan daftar gambar yang sudah berubah karena upload/hapus ditolak dengan konflik. Request reorder yang valid diserialisasi menggunakan row lock; pengulangan urutan yang sama idempotent.
+
+Response `200`: `{success:true,data:[{id,url,is_primary,order},...]}`, diurutkan sesuai urutan tersimpan. Upload, hapus, dan reorder menginvalidasi cache listing dan detail produk publik.
+
+Errors: `400 INVALID_REQUEST` (JSON tidak valid), `400 VALIDATION_ERROR` (ID kosong/tidak valid/duplikat), `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 PRODUCT_NOT_FOUND`, `409 IMAGE_ORDER_CONFLICT` (keanggotaan galeri berubah atau ID bukan milik produk).
 
 ### /categories
 | Method | Endpoint | Auth | Deskripsi |
