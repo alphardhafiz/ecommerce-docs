@@ -766,6 +766,8 @@ Errors: `401 INVALID_CREDENTIALS`, `403 ACCOUNT_INACTIVE`, `429 TOO_MANY_ATTEMPT
 |---|---|---|---|
 | GET | /products | Public | List produk (pagination, search, filter, sort) |
 | GET | /products/:id | Public | Detail produk |
+| GET | /admin/products | Admin | List produk aktif dan nonaktif (pagination, search, filter kategori/status) |
+| GET | /admin/products/:id | Admin | Detail produk aktif dan nonaktif |
 | POST | /admin/products | Admin | Create produk |
 | PUT | /admin/products/:id | Admin | Update produk |
 | DELETE | /admin/products/:id | Admin | Soft delete produk |
@@ -796,6 +798,18 @@ Response `200`:
 }
 ```
 Errors: `400 INVALID_QUERY_PARAM`.
+
+**GET /admin/products**
+
+Query params: `page` (default 1), `limit` (default 12, max 50), `search` (nama/deskripsi), `category_id`, `status` (`active` atau `inactive`; kosong = semua status). Diurutkan berdasarkan produk terbaru. Response `200` mengikuti payload dan meta pagination `GET /products`, termasuk `is_active`. Produk soft-deleted tidak ditampilkan.
+
+Errors: `400 INVALID_QUERY_PARAM`, `401 UNAUTHORIZED`, `403 FORBIDDEN`.
+
+**GET /admin/products/:id**
+
+Response `200` mengikuti payload detail publik, termasuk `id`, `name`, `description`, `price`, `stock`, `in_stock`, `is_active`, `category`, dan `images` (setiap gambar memiliki `id`, `url`, `is_primary`, `order`). Produk nonaktif dapat diakses; produk soft-deleted tidak dapat diakses. Kedua endpoint read admin mengambil data langsung dari database agar cache publik tidak bercampur dengan hasil admin.
+
+Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 PRODUCT_NOT_FOUND`.
 
 **POST /admin/products**
 Request:
